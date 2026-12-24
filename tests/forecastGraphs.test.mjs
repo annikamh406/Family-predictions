@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildForecasts, calibration, duel, pairGaps, totalScore, withoutOne } from '../utils/forecastGraphs.ts'
+import { buildForecasts, calibration, duel, pairGaps, totalScore, withBotBets, withoutOne } from '../utils/forecastGraphs.ts'
 import { labelKey, previewLabels, withLabels } from '../utils/sentiment.ts'
 import { playerStats } from '../utils/playerStats.ts'
 
@@ -77,4 +77,21 @@ test('removing an event keeps the same players, includes ties, and never modifie
         assert.deepEqual(withoutOne(tied.rows,tied.names,rule).variants[0].winners,['A','B'])
     }
     assert.equal(rows[0].prediction.did_happen,true)
+})
+
+test('bot comparisons reuse saved bets, retain human averages and exclude other years', () => {
+    const family = buildForecasts(qs,bets)
+    const comparison = withBotBets(family, [
+        bet('a', 100, 'Optimist'), bet('a', 0, 'Pessimist'),
+        bet('a', 87, 'Wildcard'), bet('a', 50, 'Consensus'), bet('other', 20, 'Other'),
+    ])
+    assert.deepEqual(comparison.names,['A','B','Consensus','Optimist','Pessimist','Wildcard'])
+    assert.deepEqual(comparison.rows[0].bets,[100,0,50,100,0,87])
+    assert.deepEqual(comparison.rows[1].bets,[75,0,50,50,50,50])
+    assert.equal(comparison.rows[1].defaults[5],true)
+    assert.deepEqual(comparison.rows.map(r => r.consensus),[50,37.5,25])
+    assert.deepEqual(pairGaps(comparison.rows,0,1).map(r => r.gap),[100,75,50])
+    assert.equal(pairGaps([comparison.rows[0]],0,5)[0].gap,13)
+    assert.deepEqual(family.names,['A','B'])
+    assert.equal(withBotBets(family,[]),family)
 })

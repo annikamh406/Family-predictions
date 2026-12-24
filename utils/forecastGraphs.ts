@@ -32,6 +32,20 @@ export function buildForecasts(predictions: Prediction[], bets: ResultsProps["be
     return { names, rows }
 }
 
+// Append saved bot bets for comparisons without changing the family statistics.
+export function withBotBets(family: ReturnType<typeof buildForecasts>, botBets: ResultsProps["bets"]) {
+    const bots = buildForecasts(family.rows.map(row => row.prediction), botBets)
+    if (!bots.names.length) return family
+    return {
+        names: [...family.names, ...bots.names],
+        rows: family.rows.map((row, i) => ({
+            ...row,
+            bets: [...row.bets, ...bots.rows[i].bets],
+            defaults: [...row.defaults, ...bots.rows[i].defaults],
+        })),
+    }
+}
+
 // -1 is the equally weighted family forecast, including the selected player.
 export function betFor(row: EventRow, player: number) {
     return player === -1 ? row.consensus : row.bets[player]

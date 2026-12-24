@@ -7,7 +7,9 @@ import type { ResultsProps } from "@/utils/playerStats"
 import { labels } from "@/utils/sentiment"
 import { CATEGORY_LABELS, CATEGORY_ORDER } from "@/utils/predictions"
 import { formatScore, type ScoringRule } from "@/utils/scoring"
-import { betFor, buildForecasts, calibration, duel, eventScore, mean, pairGaps, totalScore, withoutOne, type EventRow } from "@/utils/forecastGraphs"
+import { betFor, buildForecasts, calibration, duel, eventScore, pairGaps, totalScore, withBotBets, withoutOne, type EventRow } from "@/utils/forecastGraphs"
+import { averageGaps } from "@/utils/similarity"
+import { SimilarityMap } from "./SimilarityMap"
 import { SentimentLabel } from "./SentimentLabel"
 
 const views = ["Surprises", "Disagreement", "Who thinks alike?", "Head to head", "Calibration", "By author", "What if?"] as const
@@ -26,8 +28,17 @@ export function ForecastGraphs({ predictions, bets, scoringRule }: ResultsProps)
     const [category, setCategory] = useState("")
     const [sentiment, setSentiment] = useState("")
     const [author, setAuthor] = useState("")
-    const { names, rows: all } = useMemo(() => buildForecasts(predictions,
-        bets.filter(b => !bots.has(b.user?.username ?? ""))), [predictions, bets])
+    const [includeBots, setIncludeBots] = useState(false)
+    const [heatmap, setHeatmap] = useState(false)
+    const { family, comparison } = useMemo(() => {
+        const family = buildForecasts(predictions, bets.filter(b => !bots.has(b.user?.username ?? "")))
+        const comparison = withBotBets(family, bets.filter(b => bots.has(b.user?.username ?? "")))
+        return { family, comparison }
+    }, [predictions, bets])
+    const comparing = view === "Who thinks alike?"
+    const showBots = comparing && includeBots
+    const { names, rows: all } = showBots ? comparison : family
+    const botCount = comparison.names.length - family.names.length
     const authors = [...new Set(predictions.flatMap(p => p.user?.username ?? []))].sort()
     const rows = all.filter(({ prediction: p }) => (!category || p.category === category)
         && (!sentiment || (p.sentiment ?? "unlabeled") === sentiment)
@@ -56,15 +67,23 @@ export function ForecastGraphs({ predictions, bets, scoringRule }: ResultsProps)
                         <option value="">All authors</option>
                         {authors.map(name => <option key={name}>{name}</option>)}
                     </select>
+                    {comparing && (botCount ? <button type="button" role="switch" aria-checked={includeBots}
+                        onClick={() => setIncludeBots(!includeBots)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-stone-300 px-3 py-1.5 font-medium hover:bg-stone-50">
+                        <span aria-hidden className={cn("flex h-5 w-9 items-center rounded-full p-0.5", includeBots ? "bg-sky-800" : "bg-stone-300")}>
+                            <span className={cn("size-4 rounded-full bg-white shadow-sm transition-transform", includeBots && "translate-x-4")} />
+                        </span>
+                        Include bots
+                    </button> : <span className={note}>No saved bot bets this year.</span>)}
                     {(author || category || sentiment) && <button type="button" onClick={() => { setCategory(""); setAuthor(""); setSentiment("") }} className="py-1 underline">Clear filters</button>}
                 </div>
-                <p className="text-xs text-stone-600">{rows.length} of {all.length} events · {resolved} resolved · {names.length} players · No bots · Missing bets count as 50%</p>
+                <p className="text-xs text-stone-600">{rows.length} of {all.length} events · {resolved} resolved · {family.names.length} players · {showBots ? `${botCount} bots` : "No bots"} · Missing bets count as 50%</p>
             </div>
-            <div key={JSON.stringify([view, category, sentiment, author])} className="space-y-4 p-3 sm:p-5">
+            <div key={JSON.stringify([view, category, sentiment, author, showBots])} className="space-y-4 p-3 sm:p-5">
                 {!rows.length ? <p>No events match these filters.</p> :
                     view === "Surprises" || view === "Disagreement" ? <RankedEvents {...data} surprise={view === "Surprises"} /> :
                     view === "Calibration" ? <Calibration {...data} /> :
-                    view === "Who thinks alike?" ? <Matrix {...data} authors={false} /> :
+                    comparing ? <Matrix {...data} authors={false} heatmap={heatmap} setHeatmap={setHeatmap} /> :
                     view === "By author" ? <Matrix {...data} authors /> :
                     view === "What if?" ? <WhatIf {...data} /> :
                     <HeadToHead {...data} />}
@@ -259,12 +278,16 @@ function Calibration({ rows, names, rule }: Data) {
     </>
 }
 
-function Matrix({ names, rows, authors, rule }: Data & { authors: boolean }) {
+function Matrix({ names, rows, authors, rule, heatmap, setHeatmap }: Data & (
+    { authors: true; heatmap?: never; setHeatmap?: never } |
+    { authors: false; heatmap: boolean; setHeatmap: (value: boolean) => void }
+)) {
     const columns = authors ? [...new Set(rows.flatMap(r => r.prediction.user?.username ?? []))].sort() : names
     const [selected, select] = useState<[number, number] | null>(null)
+    const gaps = useMemo(() => authors ? [] : averageGaps(rows), [authors, rows])
     const group = (col: number) => rows.filter(row => row.prediction.user?.username === columns[col])
     const entries = names.map((_,i) => columns.map((_,j) => authors
-        ? totalScore(group(j), i, rule) : i === j ? null : mean(pairGaps(rows,i,j).map(r => r.gap))))
+        ? totalScore(group(j), i, rule) : i === j ? null : gaps[i][j]))
     const values = entries.flatMap(row => row.flatMap(n => n ?? []))
     const min = Math.min(...values), max = Math.max(...values)
     const [a,b] = selected ?? [0,0]
@@ -277,11 +300,20 @@ function Matrix({ names, rows, authors, rule }: Data & { authors: boolean }) {
         </>,
     }))
     return <>
-        <Intro title={authors ? "Who reads each author best?" : "Who thinks alike?"}>
-            {authors ? `Rows are bettors. Columns are the people who wrote the questions. Darker cells mark better scores within each column. Select a cell to inspect those bets. ${scoreHint(rule)}` :
-                "Each square shows how many percentage points apart two players’ bets were on average. Darker squares mean closer bets. Select a pair to see their biggest differences first."}
-        </Intro>
+        {authors ? <Intro title="Who reads each author best?">
+            Rows are bettors. Columns are the people who wrote the questions. Darker cells mark better scores within each column. Select a cell to inspect those bets. {scoreHint(rule)}
+        </Intro> : <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-lg text-stone-800">Who thinks alike?</h3>
+            <div role="group" aria-label="Compare players" className="flex rounded-lg bg-stone-100 p-1">
+                {["Map", "Heatmap"].map((label, i) => <button key={label} type="button" aria-pressed={heatmap === (i === 1)}
+                    className="px-3 py-1.5 rounded-md font-medium aria-pressed:bg-white aria-pressed:shadow-sm aria-pressed:text-sky-800"
+                    onClick={() => setHeatmap(i === 1)}>{label}</button>)}
+            </div>
+        </div>}
         {!values.length ? <p>{authors ? "No resolved questions with an author." : "At least two players are needed."}</p> :
+        !authors && !heatmap ? <SimilarityMap names={names} bots={bots} gaps={gaps} selected={selected} select={select} /> :
+        <>
+        {!authors && <p className={note}>Each square shows how many percentage points apart two players’ bets were on average. Darker squares mean closer bets. Select a pair to see their biggest differences first.</p>}
         <div className="overflow-x-auto">
             <table className="w-full border-separate border-spacing-0.5 text-center text-xs tabular-nums">
                 <thead><tr>
@@ -310,7 +342,8 @@ function Matrix({ names, rows, authors, rule }: Data & { authors: boolean }) {
                     })}
                 </tr>)}</tbody>
             </table>
-        </div>}
+        </div>
+        </>}
         {selected && <>
             <h4 className="font-semibold">{names[a]} {authors ? "on predictions by" : "vs."} {columns[b]} · {authors ? "Bets and outcomes" : "Largest gaps first"}</h4>
             <EventList names={names} rule={rule} items={details()} />
