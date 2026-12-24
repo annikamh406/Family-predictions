@@ -78,3 +78,20 @@ npm run build
 
 Configure `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` to
 use your family's database. The production build fetches the existing Geist fonts from Google.
+
+## Yearly stats
+
+- Betting styles and category wins compare human players. Each category requires at least one submitted bet in that category. Unresolved outcomes are excluded from scoring. The selected scoring rule and shared ranks apply.
+- Distributions use ten bins on a shared count scale. A bet of 100% goes in the last bin. Missing bets count as 50%. Bold bets are at most 10% or at least 90%. Solo calls require a correct side of 50% and every other player strictly on the opposite side.
+- Bullishness averages the probability of the statements coming true. Optimism averages the probability of favorable outcomes, using the bet for positive events and 100 minus the bet for negative ones. Neutral and unreviewed events are omitted.
+- Bets by sentiment shows the original probability of each event happening, even for negative events. The family average weights each human player equally. The score view uses resolved events only and follows the selected scoring rule. Select a cell to see the individual bets and outcomes.
+- The author matrix groups questions by author and likelihood. Each cell uses the author’s own bets. Select it to see the full wording and scores.
+- Sentiment is a family-specific judgment about the event as written, independent of its resolution. The 2025 and 2026 labels in `utils/sentiment.ts` match the family ID, year and a key computed from the wording.
+
+## Sentiment and graphs
+
+In any results or completed year, use **Sentiment** to filter by label, search the events and change their labels. Guests and people viewing other families can preview changes. To keep changes, sign in to your family, enter the family PIN and select **Save for family**. Unsaved changes are discarded when you leave the year or reload. Other viewers can reopen the year to see saved changes.
+
+The save route checks the family PIN and current prediction wording before upserting only edited rows in the existing Supabase `app_settings` table. Each key combines the family ID, year, prediction ID and wording key. The value is positive, negative, neutral or unlabeled. Saved labels take precedence over the initial reviews, including an explicit choice to leave an event unlabeled. This uses the game's existing shared PIN model. The app already exposes family PINs to clients, so these controls are suitable for a trusted family game only.
+
+**Graphs** compares human bettors with at least one valid bet that year. Filter by sentiment, likelihood or author. Each selected question has equal weight. Untouched bets count as 50%. Disagreement and similarity use all selected events. Surprises, calibration, score comparisons and the leave-one-out standings use only resolved events. The family forecast averages all participants on each question. The What if view recalculates first place for each omission with the same participants, including ties, without storing any game changes.

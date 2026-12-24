@@ -3,34 +3,24 @@
 import { useState, useEffect, useMemo } from "react"
 import { useUser } from "@/contexts/UserContext"
 import { supabase } from "@/utils/supabase"
-import { Loader2, Trophy, Medal, Bot, Lock, LayoutGrid, Table2 } from "lucide-react"
+import { Loader2, Trophy, Medal, Bot, Lock, LayoutGrid, Table2, ChartColumn, ChartSpline, Tags } from "lucide-react"
+import { SentimentLabel } from "./SentimentLabel"
+import { labelKey, previewLabels, type Label, type LabelChanges } from "@/utils/sentiment"
+import { loadLabels } from "@/utils/labelSettings"
+import { SentimentEditor } from "./SentimentEditor"
+import { ForecastGraphs } from "./ForecastGraphs"
 import { cn } from "@/utils/cn"
 import { ResultsSummary } from "./ResultsSummary"
+import type { Prediction, Bet } from "@/utils/playerStats"
 import { ResultsStats } from "./ResultsStats"
 import {
     CATEGORY_LABELS,
     CATEGORY_COLORS,
     CATEGORY_BG_COLORS,
     sortPredictionsByCategory,
-    PredictionCategory
 } from "@/utils/predictions"
 import { BOT_NAMES, generateBotBets } from "@/utils/bots"
 import { calculateStandings, canCompareLegacyScoring, formatScore, rankStandings, ScoringRule } from "@/utils/scoring"
-
-type Prediction = {
-    id: string
-    description: string
-    category: PredictionCategory
-    did_happen: boolean | null
-    user: { username: string }
-}
-
-type Bet = {
-    user_id: string
-    prediction_id: string
-    probability: number
-    user: { username: string }
-}
 
 type PredictionStats = {
     avg: number
@@ -39,9 +29,21 @@ type PredictionStats = {
     count: number
 }
 
+const tabs = [
+    ["cards", "Events", LayoutGrid], ["summary", "Summary", Table2], ["stats", "Stats", ChartColumn],
+    ["graphs", "Graphs", ChartSpline], ["sentiment", "Sentiment", Tags],
+] as const
+type Tab = typeof tabs[number][0]
+
 export function ResultsView({ year, isLocked = false }: { year: number, isLocked?: boolean }) {
-    const { viewingFamily, isViewingOtherFamily } = useUser()
-    const [predictions, setPredictions] = useState<Prediction[]>([])
+    const { viewingFamily, family, isViewingOtherFamily, isGuest } = useUser()
+    const [originals, setPredictions] = useState<Prediction[]>([])
+    const [changes, setChanges] = useState<LabelChanges>({})
+    const [labelError, setLabelError] = useState(false)
+    const [message, setMessage] = useState("")
+    const [saving, setSaving] = useState(false)
+    const canSave = !!family && family.id === viewingFamily?.id && !isViewingOtherFamily && !isGuest
+    const predictions = useMemo(() => previewLabels(originals, changes), [originals, changes])
     const [bets, setBets] = useState<Bet[]>([])
     const [selectedRule, setSelectedRule] = useState<ScoringRule>('brier')
     const scoringRule = canCompareLegacyScoring(year) ? selectedRule : 'brier'
@@ -50,7 +52,7 @@ export function ResultsView({ year, isLocked = false }: { year: number, isLocked
     const [isLoading, setIsLoading] = useState(true)
     const [showBots, setShowBots] = useState(false)
     const [isGeneratingBots, setIsGeneratingBots] = useState(false)
-    const [viewMode, setViewMode] = useState<'cards' | 'summary' | 'stats'>('cards')
+    const [viewMode, setViewMode] = useState<Tab>('cards')
 
     useEffect(() => {
         fetchData()
@@ -78,7 +80,9 @@ export function ResultsView({ year, isLocked = false }: { year: number, isLocked
 
         if (preds) {
             const sorted = sortPredictionsByCategory(preds as Prediction[])
-            setPredictions(sorted)
+            const result = await loadLabels(viewingFamily.id, year, sorted)
+            setLabelError(!!result.error)
+            setPredictions(result.questions)
         }
         if (allBets) {
             setBets(allBets)
@@ -87,9 +91,48 @@ export function ResultsView({ year, isLocked = false }: { year: number, isLocked
         setIsLoading(false)
     }
 
+    function editLabel(id: string, label: Label) {
+        setMessage("")
+        const original = originals.find(p => p.id === id)?.sentiment ?? "unlabeled"
+        setChanges(prev => {
+            const updated = { ...prev, [id]: label }
+            if (label === original) delete updated[id]
+            return updated
+        })
+    }
+
+    async function saveLabels(pin: string) {
+        if (!viewingFamily || !canSave || saving || labelError) return
+        const familyId = viewingFamily.id
+        const edits = originals.filter(p => changes[p.id]).map(p => ({
+            id: p.id, key: labelKey(familyId, year, p), label: changes[p.id],
+        }))
+        if (!edits.length) return
+        setSaving(true)
+        setMessage("")
+        try {
+            const response = await fetch("/api/sentiment", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ familyId, year, pin, edits }),
+            })
+            const result = await response.json()
+            if (!response.ok || result.saved !== edits.length) {
+                setMessage(result.error ?? "Could not confirm the save. Please try again.")
+                return
+            }
+            setPredictions(prev => previewLabels(prev, changes))
+            setChanges({})
+            setMessage("Labels saved for the family.")
+        } catch {
+            setMessage("Could not confirm the save. Check your connection and try again.")
+        } finally {
+            setSaving(false)
+        }
+    }
+
     const hasBotBets = (allBets: Bet[]) => {
         const botValues = Object.values(BOT_NAMES)
-        return allBets.some(bet => botValues.includes(bet.user?.username))
+        return allBets.some(bet => botValues.includes(bet.user?.username ?? ""))
     }
 
     const ensureBots = async () => {
@@ -116,7 +159,7 @@ export function ResultsView({ year, isLocked = false }: { year: number, isLocked
         const botValues = Object.values(BOT_NAMES)
 
         allBets.forEach(b => {
-            if (botValues.includes(b.user?.username)) return
+            if (botValues.includes(b.user?.username ?? "")) return
 
             if (!stats[b.prediction_id]) {
                 stats[b.prediction_id] = { sum: 0, vals: [] }
@@ -274,48 +317,30 @@ export function ResultsView({ year, isLocked = false }: { year: number, isLocked
             </div>
 
             <div className="pt-8 space-y-4">
-                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-                    <div>
-                        <h3 className="text-xl font-bold text-stone-800">Event Results</h3>
-                        <p className="text-stone-500">
-                            {isLocked ? "Final Results. Locked." : "Sorted by likelihood. Admin click to toggle."}
-                        </p>
-                    </div>
-                    <div className="flex gap-2">
-                        <button
-                            onClick={() => setViewMode('cards')}
-                            className={cn(
-                                "flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition-all",
-                                viewMode === 'cards' ? "bg-stone-800 text-white shadow-md" : "bg-white text-stone-500 hover:bg-stone-50"
-                            )}
-                        >
-                            <LayoutGrid className="w-4 h-4" /> Events
+                <nav className="flex flex-wrap gap-1.5" aria-label="Year results">
+                    {tabs.map(([id, name, Icon]) => (
+                        <button key={id} onClick={() => setViewMode(id)} aria-pressed={viewMode === id}
+                            className="flex items-center gap-1.5 px-3 py-2 rounded-full text-sm font-medium bg-stone-100 text-stone-700 hover:bg-stone-200 aria-pressed:bg-stone-800 aria-pressed:text-white">
+                            <Icon className="size-4" /> {name}
                         </button>
-                        <button
-                            onClick={() => setViewMode('summary')}
-                            className={cn(
-                                "flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition-all",
-                                viewMode === 'summary' ? "bg-stone-800 text-white shadow-md" : "bg-white text-stone-500 hover:bg-stone-50"
-                            )}
-                        >
-                            <Table2 className="w-4 h-4" /> Summary
-                        </button>
-                        <button
-                            onClick={() => setViewMode('stats')}
-                            className={cn(
-                                "flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition-all",
-                                viewMode === 'stats' ? "bg-stone-800 text-white shadow-md" : "bg-white text-stone-500 hover:bg-stone-50"
-                            )}
-                        >
-                            📈 Stats
-                        </button>
-                    </div>
-                </div>
+                    ))}
+                </nav>
+                {labelError && <p role="alert" className="text-sm text-amber-800">Couldn’t load saved sentiment labels. Showing initial labels. Reopen the year to retry.</p>}
+                {Object.keys(changes).length > 0 && viewMode !== "sentiment" &&
+                    <button onClick={() => setViewMode("sentiment")} className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 underline">Previewing unsaved sentiment changes · Review</button>}
+                {viewMode === "cards" && <p className="text-sm text-stone-500">
+                    {isLocked ? "Final results" : isViewingOtherFamily ? "Read-only results" : "Use the sliders to update outcomes."}
+                </p>}
 
-                {viewMode === 'summary' ? (
-                    <ResultsSummary year={year} familyId={viewingFamily?.id} scoringRule={scoringRule} />
+                {viewMode === "sentiment" ? (
+                    <SentimentEditor predictions={predictions} changes={changes} saving={saving} canSave={canSave && !labelError}
+                        onEdit={editLabel} onSave={saveLabels} message={message} onReset={() => { setChanges({}); setMessage("") }} />
+                ) : viewMode === "graphs" ? (
+                    <ForecastGraphs predictions={predictions} bets={bets} scoringRule={scoringRule} />
+                ) : viewMode === 'summary' ? (
+                    <ResultsSummary predictions={predictions} bets={bets} scoringRule={scoringRule} />
                 ) : viewMode === 'stats' ? (
-                    <ResultsStats year={year} familyId={viewingFamily?.id} scoringRule={scoringRule} />
+                    <ResultsStats predictions={predictions} bets={bets} scoringRule={scoringRule} />
                 ) : (
                     <div className="grid grid-cols-1 gap-4">
                         {predictions.map((pred) => (
@@ -335,6 +360,7 @@ export function ResultsView({ year, isLocked = false }: { year: number, isLocked
                                         )}>
                                             {pred.user?.username.slice(0, 10)} &bull; {CATEGORY_LABELS[pred.category]}
                                         </span>
+                                        <SentimentLabel sentiment={pred.sentiment} />
                                         {predStats[pred.id] && (
                                             <div className="flex gap-2">
                                                 <span className="text-xs font-bold text-stone-600 bg-white/80 px-2 py-1 rounded-md border border-stone-200 shadow-sm flex items-center gap-1">

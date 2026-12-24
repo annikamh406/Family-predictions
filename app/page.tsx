@@ -30,7 +30,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-stone-50 relative selection:bg-stone-200">
-      <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] bg-blue-100/40 rounded-full blur-[120px] pointer-events-none" />
+      <div className="absolute top-[-20%] left-[-10%] w-[500px] max-w-full h-[500px] bg-blue-100/40 rounded-full blur-[120px] pointer-events-none" />
       <GameHome />
     </div>
   )

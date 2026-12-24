@@ -100,7 +100,7 @@ export function GameDashboard({ year, onBack }: { year: number, onBack: () => vo
                 ) : phase === 'betting' ? (
                     <BettingView year={year} />
                 ) : phase === 'results' || phase === 'complete' ? (
-                    <ResultsView year={year} isLocked={phase === 'complete'} />
+                    <ResultsView key={`${viewingFamily?.id}-${year}`} year={year} isLocked={phase === 'complete'} />
                 ) : (
                     <div className="text-center py-20 text-stone-400">
                         {`No active game found for ${year}`}

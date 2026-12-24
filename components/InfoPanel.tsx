@@ -9,19 +9,16 @@ export function InfoPanel() {
     const [isOpen, setIsOpen] = useState(false)
 
     useEffect(() => {
-        const shouldShow = localStorage.getItem('prediction_game_show_help')
-        if (shouldShow === '1') {
-            setIsOpen(true)
-            localStorage.removeItem('prediction_game_show_help')
-        }
-
         const handleShowHelp = () => {
             setIsOpen(true)
             localStorage.removeItem('prediction_game_show_help')
         }
 
+        const pendingHelp = localStorage.getItem('prediction_game_show_help') === '1'
+            ? window.requestAnimationFrame(handleShowHelp) : null
         window.addEventListener('prediction-game-show-help', handleShowHelp)
         return () => {
+            if (pendingHelp !== null) window.cancelAnimationFrame(pendingHelp)
             window.removeEventListener('prediction-game-show-help', handleShowHelp)
         }
     }, [])
@@ -60,7 +57,7 @@ export function InfoPanel() {
                                     happened by the end of the year. Once everyone in a family has entered their predictions, the
                                     family admin will switch the game mode from &quot;Forecasting&quot; to &quot;Betting&quot;. Here, everyone
                                     enters their bets about how likely they think each prediction is. Finally, at the end of the year,
-                                    we tally up the results based on what actually did or didn't happen, and the winner wins a wooden
+                                    we tally up the results based on what actually did or didn’t happen, and the winner wins a wooden
                                     spoon (or similar)!
                                 </p>
                             </div>
@@ -135,8 +132,10 @@ export function InfoPanel() {
                             <div>
                                 <div className="font-semibold text-stone-800">Stats & Insights</div>
                                 <p>
-                                    View bullishness vs. Brier score, prediction variability, and category trends.
-                                    Use the stats tab for deeper comparisons.
+                                    Bullishness measures how likely you thought events were to happen.
+                                    Where sentiment labels are available, optimism measures how likely you thought
+                                    positive events were to happen and negative ones were to be avoided.
+                                    The sentiment table shows your original bets and scores for each group.
                                 </p>
                             </div>
                             <div>
@@ -191,7 +190,7 @@ export function InfoPanel() {
 
 function ExampleCard({ title, children }: { title: string; children: React.ReactNode }) {
     return (
-        <div className="mt-3 border border-dashed border-stone-200 rounded-2xl p-4 bg-white">
+        <div role="group" aria-label={title} className="mt-3 border border-dashed border-stone-200 rounded-2xl p-4 bg-white">
             {children}
         </div>
     )

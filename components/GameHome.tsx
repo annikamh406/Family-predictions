@@ -46,7 +46,7 @@ export function GameHome() {
                     </div>
                 </div>
 
-                <YearSelection onSelectYear={setSelectedYear} />
+                <YearSelection key={viewingFamily?.id} onSelectYear={setSelectedYear} />
             </div>
         )
     }
@@ -58,7 +58,7 @@ export function GameHome() {
                 <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-center">
                     <span className="text-amber-800 text-sm font-medium flex items-center justify-center gap-2">
                         <Eye className="w-4 h-4" />
-                        Viewing {viewingFamily.name}'s predictions (read-only)
+                        Viewing predictions for {viewingFamily.name} (read-only)
                         {family?.id && (
                             <button
                                 onClick={() => switchFamily(family.id)}

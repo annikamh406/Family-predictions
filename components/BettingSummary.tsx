@@ -9,11 +9,16 @@ import {
     sortPredictionsByCategory,
     PredictionCategory
 } from "@/utils/predictions"
+import { ProbabilityCell, ProbabilityKey } from "./ProbabilityCell"
+import { SentimentLabel } from "./SentimentLabel"
+import { loadLabels } from "@/utils/labelSettings"
+import type { Sentiment } from "@/utils/sentiment"
 import { cn } from "@/utils/cn"
 
 type Prediction = {
     id: string
     description: string
+    sentiment?: Sentiment
     category: PredictionCategory
     user: { username: string }
 }
@@ -79,7 +84,7 @@ export function BettingSummary({ year, familyId }: { year: number; familyId?: st
 
             if (predsData && betsData) {
                 const sortedPreds = sortPredictionsByCategory(predsData as Prediction[])
-                setPredictions(sortedPreds)
+                setPredictions(familyId ? (await loadLabels(familyId, year, sortedPreds)).questions : sortedPreds)
 
                 const betsMap: Record<string, Record<string, number>> = {}
                 const userSet = new Set<string>()
@@ -92,8 +97,9 @@ export function BettingSummary({ year, familyId }: { year: number; familyId?: st
                 })
 
                 // Process Bets
-                betsData.forEach((b: any) => {
-                    const username = b.user.username
+                betsData.forEach(b => {
+                    const username = b.user?.username
+                    if (!username) return
                     userSet.add(username)
 
                     if (!betsMap[b.prediction_id]) betsMap[b.prediction_id] = {}
@@ -112,20 +118,22 @@ export function BettingSummary({ year, familyId }: { year: number; familyId?: st
 
     return (
         <div className="overflow-x-auto max-h-[70vh] overflow-y-auto rounded-xl border border-stone-200 shadow-sm text-sm">
-            <div className="px-4 py-3 border-b border-stone-100 bg-stone-50 flex items-center justify-end">
+            <div className="px-4 py-3 border-b border-stone-100 bg-stone-50 sticky left-0 flex flex-wrap gap-3 items-center justify-between">
+                <ProbabilityKey />
                 <select
+                    aria-label="Sort betting columns"
                     value={sortMode}
                     onChange={(e) => setSortMode(e.target.value as 'alpha' | 'avg_bullishness')}
                     className="h-8 px-2 rounded-md border border-stone-200 bg-white text-xs text-stone-600"
                 >
                     <option value="alpha">Sort: A-Z</option>
-                    <option value="avg_bullishness">Sort: Avg Bullishness</option>
+                    <option value="avg_bullishness">Sort: Average bet</option>
                 </select>
             </div>
             <table className="w-full text-left whitespace-nowrap border-collapse">
                 <thead className="text-xs text-stone-500 uppercase bg-stone-50 text-center">
                     <tr>
-                        <th className="px-4 py-3 min-w-[300px] text-left sticky top-0 md:left-0 md:sticky bg-stone-50 z-30 border-b border-r border-stone-200">
+                        <th className="px-2 md:px-4 py-3 min-w-36 md:min-w-[300px] text-left sticky top-0 left-0 bg-stone-50 z-30 border-b border-r border-stone-200">
                             Prediction
                         </th>
                         {sortedUsers.map(u => (
@@ -138,38 +146,25 @@ export function BettingSummary({ year, familyId }: { year: number; familyId?: st
                 <tbody className="bg-white">
                     {predictions.map(pred => (
                         <tr key={pred.id} className="hover:bg-stone-50/50 border-b border-stone-50 last:border-0">
-                            <td className="px-4 py-3 md:sticky md:left-0 bg-white md:z-10 border-r border-stone-100 max-w-[400px]">
+                            <td className="px-2 md:px-4 py-3 sticky left-0 bg-white z-10 border-r border-stone-100 max-w-36 md:max-w-[400px]">
                                 <div className="flex flex-col gap-1">
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex flex-wrap items-center gap-1 md:gap-2">
                                         <span className={cn("text-[9px] font-bold px-1.5 py-0.5 rounded uppercase", CATEGORY_COLORS[pred.category])}>
                                             {CATEGORY_LABELS[pred.category]}
                                         </span>
-                                        <span className="text-[10px] text-stone-400 font-medium uppercase tracking-wider">
+                                        <span className="text-[10px] text-stone-500 font-medium uppercase tracking-wider whitespace-normal break-all">
                                             By {pred.user?.username}
                                         </span>
+                                        <SentimentLabel sentiment={pred.sentiment} />
                                     </div>
-                                    <span className="whitespace-normal leading-snug text-stone-800 font-medium">
+                                    <span className="whitespace-normal break-words text-xs md:text-sm leading-snug text-stone-800 font-medium">
                                         {pred.description}
                                     </span>
                                 </div>
                             </td>
-                            {sortedUsers.map(u => {
-                                const val = bets[pred.id]?.[u] ?? 50
-                                const isDefault = bets[pred.id]?.[u] === undefined
-                                return (
-                                    <td key={u} className="px-2 py-3 text-center border-l border-dotted border-stone-100">
-                                        <span className={cn(
-                                            "inline-block px-1.5 py-0.5 rounded font-mono font-bold text-xs",
-                                            val >= 80 ? "bg-green-100 text-green-700" :
-                                                val <= 20 ? "bg-stone-100 text-stone-400" :
-                                                    "bg-yellow-50 text-yellow-700",
-                                            isDefault && "opacity-50 grayscale"
-                                        )}>
-                                            {val}%
-                                        </span>
-                                    </td>
-                                )
-                            })}
+                            {sortedUsers.map(u => (
+                                <ProbabilityCell key={u} value={bets[pred.id]?.[u]} />
+                            ))}
                         </tr>
                     ))}
                     {predictions.length === 0 && (
@@ -177,7 +172,7 @@ export function BettingSummary({ year, familyId }: { year: number; familyId?: st
                     )}
                     {predictions.length > 0 && (
                         <tr className="bg-stone-50 border-t-2 border-stone-200">
-                            <td className="px-4 py-3 text-right font-bold text-stone-500 uppercase text-[10px] tracking-wider sticky md:left-0 bg-stone-50 z-10 border-r border-stone-200">
+                            <td className="px-4 py-3 text-right font-bold text-stone-500 uppercase text-[10px] tracking-wider sticky left-0 whitespace-normal bg-stone-50 z-10 border-r border-stone-200">
                                 Avg Bet % (Bullishness)
                             </td>
                             {sortedUsers.map(u => {

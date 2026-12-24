@@ -1,26 +1,12 @@
 'use client'
 
-import { useEffect, useMemo, useState, useId } from "react"
-import { supabase } from "@/utils/supabase"
-import { Loader2 } from "lucide-react"
+import { useMemo, useState, useId } from "react"
+import { PlayerStats } from "./PlayerStats"
+import type { ResultsProps, Prediction } from "@/utils/playerStats"
 import { BOT_NAMES } from "@/utils/bots"
 import { CATEGORY_LABELS, PredictionCategory } from "@/utils/predictions"
 import { cn } from "@/utils/cn"
-import { calculateStandings, formatScore, ScoringRule } from "@/utils/scoring"
-
-type Prediction = {
-    id: string
-    description: string
-    category: PredictionCategory
-    did_happen: boolean | null
-    user: { username: string }
-}
-
-type Bet = {
-    prediction_id: string
-    probability: number
-    user: { username: string }
-}
+import { calculateStandings, formatScore, isValidProbability, ScoringRule } from "@/utils/scoring"
 
 type UserPoint = {
     username: string
@@ -37,41 +23,9 @@ type VariabilityEntry = {
 
 const BOT_VALUES = Object.values(BOT_NAMES)
 
-export function ResultsStats({ year, familyId, scoringRule = 'brier' }: { year: number; familyId?: string; scoringRule?: ScoringRule }) {
-    const [predictions, setPredictions] = useState<Prediction[]>([])
-    const [bets, setBets] = useState<Bet[]>([])
-    const [isLoading, setIsLoading] = useState(true)
-
-    useEffect(() => {
-        async function load() {
-            if (!familyId) return
-            setIsLoading(true)
-            const { data: predsData } = await supabase
-                .from('predictions')
-                .select('*, user:users(username)')
-                .eq('year', year)
-                .eq('family_id', familyId)
-
-            const predictionIds = predsData?.map(pred => pred.id) || []
-            let betsData: Bet[] | null = []
-
-            if (predictionIds.length > 0) {
-                const { data } = await supabase
-                    .from('bets')
-                    .select('*, user:users(username)')
-                    .in('prediction_id', predictionIds)
-                betsData = data as Bet[] | null
-            }
-
-            setPredictions((predsData || []) as Prediction[])
-            setBets((betsData || []) as Bet[])
-            setIsLoading(false)
-        }
-        load()
-    }, [year, familyId])
-
+export function ResultsStats({ predictions, bets, scoringRule }: ResultsProps) {
+    const humanBets = useMemo(() => bets.filter(b => isValidProbability(b.probability) && b.user?.username && !BOT_VALUES.includes(b.user.username)), [bets])
     const { userPoints, humanPoints, highestVar, lowestVar, categoryStats } = useMemo(() => {
-        const humanBets = bets.filter(b => !BOT_VALUES.includes(b.user?.username))
         const userPoints: UserPoint[] = calculateStandings(predictions, bets, scoringRule)
             .filter(standing => standing.score !== null)
             .map(standing => ({
@@ -127,14 +81,11 @@ export function ResultsStats({ year, familyId, scoringRule = 'brier' }: { year: 
             lowestVar: sortedVar[sortedVar.length - 1] || null,
             categoryStats
         }
-    }, [bets, predictions, scoringRule])
-
-    if (isLoading) {
-        return <div className="p-12 flex justify-center"><Loader2 className="animate-spin text-stone-300" /></div>
-    }
+    }, [bets, humanBets, predictions, scoringRule])
 
     return (
         <div className="space-y-8">
+            <PlayerStats predictions={predictions} bets={humanBets} scoringRule={scoringRule} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <VariabilityCard title="Highest Variability" entry={highestVar} />
                 <VariabilityCard title="Lowest Variability" entry={lowestVar} />
@@ -164,7 +115,7 @@ export function ResultsStats({ year, familyId, scoringRule = 'brier' }: { year: 
                             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
                                 <div className="font-semibold text-stone-700">{CATEGORY_LABELS[stat.category]}</div>
                                 <div className="text-sm text-stone-600 sm:text-right">
-                                    {stat.happened} happened • {stat.notHappened} didn't • {stat.unknown} unknown
+                                    {stat.happened} happened • {stat.notHappened} didn’t • {stat.unknown} unknown
                                 </div>
                             </div>
                             {stat.values.length === 0 ? (
@@ -449,7 +400,7 @@ function DensityPlot({
                     >
                         <div
                             className={cn("rounded-sm bg-stone-200 w-full")}
-                            style={{ height: `${Math.max(8, (count / max) * 100)}%` }}
+                            style={{ height: `${(count / max) * 100}%` }}
                         />
                         <div
                             className={cn(
@@ -457,7 +408,7 @@ function DensityPlot({
                                 activeIndex === idx && "opacity-100"
                             )}
                         >
-                            {idx * 10}-{idx * 10 + 9}%: {binNames[idx] || "No bets"}
+                            {idx * 10}-{idx === 9 ? 100 : idx * 10 + 9}%: {binNames[idx] || "No bets"}
                         </div>
                     </div>
                 ))}
