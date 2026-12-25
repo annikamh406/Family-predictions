@@ -12,43 +12,7 @@ const supabase = createClient(
 );
 
 async function fixDuplicates() {
-    console.log("--- Fixing Duplicate Predictions ---");
-    const { data: predictions, error } = await supabase
-        .from('predictions')
-        .select('*')
-        .order('created_at', { ascending: false }); // Newest first
-
-    if (error) {
-        console.error("Error fetching predictions:", error);
-        return;
-    }
-
-    const seen = new Set();
-    const idsToDelete = [];
-
-    for (const p of predictions) {
-        const key = `${p.user_id}-${p.year}-${p.category}`;
-        if (seen.has(key)) {
-            // Already saw a newer version, so this is an older duplicate
-            idsToDelete.push(p.id);
-        } else {
-            seen.add(key);
-        }
-    }
-
-    if (idsToDelete.length > 0) {
-        console.log(`Found ${idsToDelete.length} duplicates to delete.`);
-        const { error: deleteError } = await supabase
-            .from('predictions')
-            .delete()
-            .in('id', idsToDelete);
-
-        if (deleteError) console.error("Error deleting:", deleteError);
-        else console.log("✅ Successfully deleted duplicates.");
-    } else {
-        console.log("No duplicates found.");
-    }
-
+    // Multiple predictions per player and category are intentional.
     console.log("\n--- Fixing Duplicate Users ---");
     const { data: users } = await supabase
         .from('users')
@@ -61,7 +25,7 @@ async function fixDuplicates() {
 
         for (const u of users) {
             // Normalized username check
-            const name = u.username.trim().toLowerCase();
+            const name = JSON.stringify([u.family_id, u.username.trim().toLowerCase()]);
             if (seenUsers.has(name)) {
                 usersToDelete.push(u.id);
             } else {
@@ -71,8 +35,7 @@ async function fixDuplicates() {
 
         if (usersToDelete.length > 0) {
             console.log(`Found ${usersToDelete.length} duplicate users to delete.`);
-            // Deleting users likely deletes their bets/predictions via cascade if set up, 
-            // but we just cleaned predictions so it should be fine.
+            // Deleting users can cascade to their bets and predictions.
             const { error: uErr } = await supabase.from('users').delete().in('id', usersToDelete);
             if (uErr) console.error("Error deleting users:", uErr);
             else console.log("✅ Successfully deleted duplicate users.");

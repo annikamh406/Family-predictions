@@ -4,6 +4,7 @@ import { useState } from "react"
 import { supabase } from "@/utils/supabase"
 import { Button } from "./ui/Button"
 import { Settings, X } from "lucide-react"
+import { forecastProblems, type FamilyForecast } from "@/utils/forecasts"
 import { generateBotBets } from "@/utils/bots"
 
 type GamePhase = 'forecasting' | 'betting' | 'results' | 'complete'
@@ -28,6 +29,19 @@ export function AdminControls({ year, currentPhase, onPhaseChange, familyId, fam
         }
 
         setLoading(true)
+
+        if (currentPhase === 'forecasting') {
+            const { data, error } = await supabase.from('predictions')
+                .select('user_id, category, description, user:users(username)')
+                .eq('family_id', familyId).eq('year', year)
+                .overrideTypes<FamilyForecast[], { merge: false }>()
+            const problems = error ? ["Couldn’t check predictions. Try again."] : forecastProblems(data)
+            if (problems.length) {
+                alert(["Each player needs one prediction per category and can add up to two extras.", ...problems].join("\n"))
+                setLoading(false)
+                return
+            }
+        }
 
         // Trigger Bots if switching TO results
         if (newPhase === 'results') {

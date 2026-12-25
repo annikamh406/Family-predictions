@@ -51,8 +51,8 @@ export function InfoPanel() {
                         <div className="space-y-4 text-[16px] text-stone-700">
                             <div className="space-y-2">
                                 <p>
-                                    This is a friendly family prediction game. Each year, everyone makes four predictions:
-                                    one Highly Likely, one Likely, one Unlikely, and one Highly Unlikely. Be bold, but be specific:
+                                    Each year, everyone makes four to six predictions. Include at least one in each category
+                                    (Highly Likely, Likely, Unlikely and Highly Unlikely). Be specific and
                                     make sure your prediction is something that we can definitively judge as having happened or not
                                     happened by the end of the year. Once everyone in a family has entered their predictions, the
                                     family admin will switch the game mode from &quot;Forecasting&quot; to &quot;Betting&quot;. Here, everyone
@@ -64,8 +64,8 @@ export function InfoPanel() {
                             <div>
                                 <div className="font-semibold text-stone-800">Forecasting</div>
                                 <p>
-                                    Each player writes 4 predictions, one per likelihood category.
-                                    Predictions auto-save as you type.
+                                    Use the + beside a category to add an extra prediction. You can add two in the same
+                                    category or split them between categories. Predictions save as you type.
                                 </p>
                                 <div className="mt-3 space-y-2">
                                     <div className="font-semibold text-stone-800">What makes a good prediction?</div>

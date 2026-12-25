@@ -35,6 +35,15 @@ The easiest way to deploy your Next.js app is to use the [Vercel Platform](https
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 
+## Family predictions
+
+Each player starts with one required prediction in each of four likelihood categories.
+Use **+** beside a category to add up to two more in total. Both can go in the same category.
+Remove an extra to free its slot. Each saved prediction has its own ID and bets.
+Drafts save as you type. When leaving Forecasting, the app checks everyone who started
+a forecast for that family and year. Each author must have four to six nonblank
+predictions covering all four categories. Accounts without predictions do not block play.
+
 ## Scoring
 
 The family game uses the binary Brier score: the mean of `(probability / 100 - outcome)²`,

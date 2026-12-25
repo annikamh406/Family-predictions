@@ -16,8 +16,9 @@ async function checkDuplicates() {
     const { data: users } = await supabase.from('users').select('*');
     const userMap = {};
     users.forEach(u => {
-        if (!userMap[u.username]) userMap[u.username] = [];
-        userMap[u.username].push(u.id);
+        const key = JSON.stringify([u.family_id, u.username.trim().toLowerCase()]);
+        if (!userMap[key]) userMap[key] = [];
+        userMap[key].push(u.id);
     });
 
     Object.entries(userMap).forEach(([name, ids]) => {
@@ -26,21 +27,7 @@ async function checkDuplicates() {
         }
     });
 
-    console.log("\n--- Checking Duplicate Predictions ---");
-    const { data: predictions } = await supabase.from('predictions').select('*, user:users(username)');
-    const predMap = {};
-
-    predictions.forEach(p => {
-        const key = `${p.user.username}-${p.year}-${p.category}`;
-        if (!predMap[key]) predMap[key] = [];
-        predMap[key].push(p.id);
-    });
-
-    Object.entries(predMap).forEach(([key, ids]) => {
-        if (ids.length > 1) {
-            console.log(`Duplicate Prediction '${key}':`, ids);
-        }
-    });
+    // Multiple predictions per player and category are intentional.
 }
 
 checkDuplicates();
